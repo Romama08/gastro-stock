@@ -15,7 +15,10 @@ const db = mysql.createPool({
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
-    dateStrings: true
+    dateStrings: true,
+    ssl: process.env.DB_SSL === 'true'
+        ? { rejectUnauthorized: true }
+        : undefined
 });
 const secret = process.env.JWT_SECRET;
 if(!secret || secret.length < 16)
@@ -66,12 +69,28 @@ const lists = {
 };
 for(const [name, sql] of Object.entries(lists))
     app.get('/api/' + name, wrap(async (req, res) => res.json(await rows(sql))));
-const inserts = { ingredients: ['name', 'unit', 'min_stock'], dishes: ['name', 'price'], recipes: ['dish_id', 'ingredient_id', 'quantity'], batches: ['ingredient_id', 'quantity', 'cost', 'expiry', 'supplier', 'initial_quantity'] };
+const inserts = {
+    ingredients: ['name', 'unit', 'min_stock'],
+    dishes: ['name', 'price'],
+    recipes: ['dish_id', 'ingredient_id', 'quantity'],
+    batches: [
+        'ingredient_id',
+        'quantity',
+        'cost',
+        'expiry',
+        'supplier',
+        'initial_quantity',
+        'received'
+    ]
+};
 for(const [name, fields] of Object.entries(inserts))
     app.post('/api/' + name, wrap(async (req, res) => {
         const b = req.body;
-        if(name === 'batches')
-            b.initial_quantity = b.quantity;
+        if(name === 'batches') {
+    b.initial_quantity = b.quantity;
+    const [clock] = await rows('SELECT CURRENT_DATE today');
+    b.received = clock.today;
+}
         if('quantity' in b)
             positive(b.quantity);
         for(const k of ['name', 'unit', 'supplier'])
